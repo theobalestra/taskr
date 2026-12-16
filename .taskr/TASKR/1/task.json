@@ -1,0 +1,10 @@
+{
+	"status": 0,
+	"priority": 75,
+	"name": "allow for custom tags",
+	"author": "theobalestra",
+	"tags": [
+		"feature",
+		"v2"
+	]
+}

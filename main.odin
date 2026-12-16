@@ -1,15 +1,30 @@
 package main
 
+import "base:runtime"
 import "constants"
+import "core:flags"
 import "core:fmt"
-import "core:log"
 import "core:os"
-import "core:strconv"
 import "core:strings"
 
-import "config"
+import "global"
 import taskrio "io"
-import "tasks"
+import "project"
+import "task"
+
+
+Cmd_Error :: union #shared_nil {
+	project.Error,
+	global.Error,
+	os.Error,
+	runtime.Allocator_Error,
+	Maybe(string),
+}
+
+Cmd :: struct($T: typeid) {
+	handler: proc(flags: T) -> Cmd_Error,
+	help:    proc(),
+}
 
 CLI_Op_Handler :: proc(args: []string) -> int
 
@@ -17,112 +32,90 @@ print_flag_helper :: proc(flag: string, explainer: string) {
 	fmt.printfln("\n\t%s\n\t\t%s", flag, explainer)
 }
 
-help :: proc(args: []string) -> int {
-	fmt.println(constants.TAG_LINE)
-	fmt.printfln(constants.USAGE_FMT, "command")
-	fmt.println("Commands:")
-	fmt.println("\tadd\tAdds a local task")
-	fmt.println("\tinit\tInits the current directory for taskr")
-	fmt.println("\nFor further details on a command, invoke command help:")
-	fmt.println("\te.g. `taskr add -help`")
+Help_Flags :: struct {}
 
-	return 0
+help := Cmd(Help_Flags) {
+	help = proc() {
+		fmt.println(constants.TAG_LINE)
+		fmt.printfln(constants.USAGE_FMT, "command")
+		fmt.println("Commands:")
+		fmt.println("\tadd\tAdds a local task")
+		fmt.println("\tinit\tInits the current directory for taskr")
+		fmt.println("\nFor further details on a command, invoke command help:")
+		fmt.println("\te.g. `taskr add -help`")
+	},
+	handler = proc(f: Help_Flags) -> Cmd_Error {
+		fmt.println(constants.TAG_LINE)
+		fmt.printfln(constants.USAGE_FMT, "command")
+		fmt.println("Commands:")
+		fmt.println("\tadd\tAdds a local task")
+		fmt.println("\tinit\tInits the current directory for taskr")
+		fmt.println("\nFor further details on a command, invoke command help:")
+		fmt.println("\te.g. `taskr add -help`")
+
+		return nil
+	},
 }
 
-parse_tags :: proc(tags: string) -> []string {
-	tags := make([]string, 0)
+Version_Flags :: struct {}
 
-	return tags
+version := Cmd(Version_Flags) {
+	help = proc() {
+		fmt.printfln("Taskr %s", constants.VERSION)
+	},
+	handler = proc(flags: Version_Flags) -> Cmd_Error {
+		fmt.printfln("Taskr %s", constants.VERSION)
+		return nil
+	},
 }
 
-add :: proc(args: []string) -> int {
-	arg_len := len(args)
+Init_Flags :: struct {
+	overflow: [dynamic]string,
+}
 
-	help := false
-	error: string
+init := Cmd(Init_Flags) {
+	help = proc() {
+		fmt.println(constants.TAG_LINE)
+		fmt.printfln(constants.USAGE_FMT, "init")
+		fmt.println("\n\tinit\tInits the current directory for taskr")
+		fmt.println("\t\tExamples:")
+		fmt.println("\t\t\ttaskr init                       Initializes the current directory")
+		fmt.println(
+			"\t\t\ttaskr init Test Project          Initializes the current directory with the project name",
+		)
+	},
+	handler = proc(flags: Init_Flags) -> Cmd_Error {
+		wd := os.getwd(context.allocator) or_return
 
-	priority: int = 0
-	status := tasks.TaskStatus.Filed
-
-	name: string
-	defer delete(name)
-
-	tags: [dynamic]string
-	defer delete(tags)
-
-	for i := 0; i < arg_len && !help; i += 1 {
-		flag := args[i]
-		switch flag {
-		case constants.PRIORITY_FLAG, constants.PRIORITY_LONG_FLAG:
-			if (arg_len == i + 1) {
-				error = fmt.tprintf("\"%s\" flag expects an number following it", flag)
-				break
-			}
-
-			i += 1
-
-			ok: bool
-			priority, ok = strconv.parse_int(args[i])
-			if !ok {
-				error = fmt.tprintf(
-					"\"%s\" flag expects an positive number following it, but got %s",
-					flag,
-					args[i],
-				)
-				break
-			}
-		case constants.STATUS_FLAG, constants.STATUS_LONG_FLAG:
-			if (arg_len == i + 1) {
-				error = fmt.tprintf("\"%s\" flag expects a status following it", flag)
-				break
-			}
-
-			i += 1
-
-			ok: bool
-			status, ok = tasks.parse_task_status(args[i])
-			if !ok {
-				error = fmt.tprintf(
-					"\"%s\" flag expects an status following it, but got %s",
-					flag,
-					args[i],
-				)
-				break
-			}
-		case constants.TAG_FLAG, constants.TAG_LONG_FLAG:
-			if (arg_len == i + 1) {
-				error = fmt.tprintf("\"%s\" flag expects an argument following it", flag)
-				break
-			}
-
-			i += 1
-
-			append(&tags, args[i])
-		case constants.HELP_FLAG:
-			help = true
-		case:
-			if len(name) > 0 {
-				error = fmt.tprintf("unexpected arg \"%s\"", flag)
-				break
-			}
-
-			start_idx := i
-			end_idx := i
-			name_loop: for ; end_idx < arg_len; end_idx += 1 {
-				if args[end_idx][0] == '-' do break name_loop
-			}
-
-			name = strings.join(args[start_idx:end_idx], " ")
-			i = end_idx - 1
+		p := project.Project {
+			dir = wd,
+			config = project.ProjectConfig {
+				name = len(flags.overflow) > 0 ? strings.join(flags.overflow[:], " ") : os.base(wd),
+			},
 		}
-	}
 
-	if error != "" {
-		fmt.printfln("ERROR: %s", error)
-		return 1
-	}
+		created := project.setup_project(&p) or_return
 
-	if (help) {
+		if created {
+			fmt.printfln("Project '%s' initialized at %s", p.config.name, p.dir)
+		} else {
+			fmt.printfln("Project '%s' already exists at %s", p.config.name, p.dir)
+		}
+
+		return nil
+	},
+}
+
+Add_Flags :: struct {
+	tags:     [dynamic]string `args:"name=tag,short=t"`,
+	overflow: [dynamic]string,
+	scope:    string `args:"name=scope"`,
+	priority: int `args:"name=priority,short=p"`,
+	status:   task.TaskStatus `args:"name=status,short=s"`,
+}
+
+add := Cmd(Add_Flags) {
+	help = proc() {
 		fmt.println(constants.TAG_LINE)
 		fmt.printfln(constants.USAGE_FMT, "add")
 		fmt.println("\n\tadd\tAdds a local task")
@@ -149,210 +142,142 @@ add :: proc(args: []string) -> int {
 			"-t,--tags",
 			"Defines the tags for the task. Multiple tags can be defined by chaining together -t arguments multiple times",
 		)
-		return 0
-	}
+	},
+	handler = proc(f: Add_Flags) -> Cmd_Error {
+		wd := os.getwd(context.allocator) or_return
 
-
-	global_cfg, err := config.resolve_global_config()
-
-	if err != nil {
-		log.fatalf("Error loading global config: %v\n", err)
-		return 1
-	}
-
-	defer config.destroy_global(&global_cfg)
-
-	project_cfg: config.ProjectConfig
-	project_cfg, err = config.resolve_project_config()
-
-	if err != nil {
-		log.fatalf("Error loading project config: %v\n", err)
-		return 1
-	}
-
-	defer config.destroy_project(&project_cfg)
-
-
-	if global_cfg.username == "" {
-		success, err := config.prompt_and_write_username(&global_cfg)
-		if err != nil {
-			return 1
+		if (len(f.overflow) == 0) {
+			return Maybe(string)("task name is required")
 		}
 
-		if !success {
-			fmt.println("\nusername not inputed")
-			return 1
+		scope := ""
+		if (f.scope != "") {
+			scope = taskrio.sanitize_alphanumeric(f.scope) or_return
+
+			if (len(scope) < 2 || len(scope) > 5) {
+				return Maybe(string)("scope must be between 2-5 characters")
+			}
 		}
-	}
+
+		cfg: global.GlobalConfig
+		global.resolve_global_config(&cfg) or_return
+		defer global.destroy_global(&cfg)
+
+		p: project.Project
+		project.load_project(&p, wd) or_return
 
 
-	task := tasks.create_new_task(name, status, priority, tags, global_cfg.username)
+		if cfg.username == "" {
+			success := global.prompt_and_write_username(&cfg) or_return
 
-	inp, ok := taskrio.get_user_description_input(task.id)
-	if !ok {
-		return 1
-	}
+			if !success {
+				return Maybe(string)("username not inputed")
+			}
+		}
 
-	defer delete(inp)
+		inp, ok := taskrio.get_user_description_input()
+		if !ok {
+			return Maybe(string)("aborted during description input")
+		}
 
-	persist_err := tasks.persist_update(task, &inp, project_cfg.folder)
-	if persist_err != nil {
-		return 1
-	}
+		defer delete(inp)
 
-	fmt.printfln("Task %s has been successfully created", task.id)
-	return 0
+		name := strings.join(f.overflow[:], " ", context.allocator) or_return
+
+		t := task.Task {
+			status      = f.status,
+			priority    = f.priority,
+			name        = name,
+			scope       = scope,
+			author      = cfg.username,
+			tags        = f.tags,
+			description = inp,
+		}
+
+		project.add_project_task(&p, &t) or_return
+
+		fmt.printfln("Task %s created", task.get_print_id(t))
+		return nil
+	},
 }
 
-list_tasks :: proc(args: []string) -> int {
-	arg_len := len(args)
-
-	help := false
-	error: string
-
-	for i := 0; i < arg_len && !help; i += 1 {
-		flag := args[i]
-		switch flag {
-		case constants.HELP_FLAG:
-			help = true
-		case:
-			error = fmt.tprintf("unexpected arg \"%s\"", flag)
-			break
-		}
-	}
-
-	if error != "" {
-		fmt.printfln("ERROR: %s", error)
-		return 1
-	}
-
-	if (help) {
-		fmt.println(constants.TAG_LINE)
-		fmt.printfln(constants.USAGE_FMT, "list")
-		fmt.println("\n\tlist\tLists all tasks for the current project")
-		fmt.println("\t\tExamples:")
-		fmt.println("\t\t\ttaskr list  Lists all tasks for the current project")
+run_cmd :: proc(cmd: Cmd($T), args: []string) -> int {
+	opts: T
+	#partial switch err in flags.parse(&opts, args, .Unix) {
+	case flags.Help_Request:
+		cmd.help()
 		return 0
-	}
+	case nil:
+		cmd_err := cmd.handler(opts)
+		if cmd_err != nil {
+			#partial switch e in cmd_err {
+			case project.Error:
+				if e == .MisconfiguredDefaultProjectScope {
+					fmt.eprintfln(
+						"command failed: the default project key must be 2-5 characters and must only contain a-z,A-Z,0-9",
+					)
+					return 1
+				}
+			}
 
-	project_cfg, err := config.resolve_project_config(false)
-
-	if err != nil {
-		if err == config.ProjectConfigError.NotFound {
-			fmt.println("No project found for the current directory")
+			fmt.eprintfln("command failed: %v", cmd_err)
 			return 1
 		}
-		log.fatalf("Error loading project config: %v\n", err)
-		return 1
-	}
-
-	defer config.destroy_project(&project_cfg)
-
-	tasks.list_for_project(project_cfg.folder, proc(_: tasks.Task) {
-
-	})
-	return 0
-}
-
-version :: proc(args: []string) -> int {
-	fmt.printfln("Taskr %s", constants.VERSION)
-	return 0
-}
-
-init_project :: proc(args: []string) -> int {
-	arg_len := len(args)
-
-	help := false
-	error: string
-
-	for i := 0; i < arg_len && !help; i += 1 {
-		flag := args[i]
-		switch flag {
-		case constants.HELP_FLAG:
-			help = true
-		case:
-			error = fmt.tprintf("unexpected arg \"%s\"", flag)
-		}
-	}
-
-	if error != "" {
-		fmt.printfln("ERROR: %s", error)
-		return 1
-	}
-
-	if (help) {
-		fmt.println(constants.TAG_LINE)
-		fmt.printfln(constants.USAGE_FMT, "init")
-		fmt.println("\n\tinit\tInits the current directory for taskr")
-		fmt.println("\t\tExamples:")
-		fmt.println("\t\t\ttaskr init                       Initializes the current directory")
 		return 0
-	}
-
-	wd, err := os.getwd(context.temp_allocator)
-	if err != nil {
-		log.fatalf("could not resolve working directory: %v", err)
+	case:
+		fmt.eprintfln("Error processing flags: %v", err)
 		return 1
 	}
-
-	project_cfg, created, init_err := config.init_project(wd)
-
-	if init_err != nil {
-		log.fatalf("could not init taskr project: %v", init_err)
-		return 1
-	}
-
-	if created {
-		fmt.printfln("Project initialized at %s", project_cfg.folder)
-	} else {
-		fmt.printfln("Project already exists at %s", project_cfg.folder)
-	}
-
-	return 0
 }
 
 main :: proc() {
-	_, debug := os.lookup_env("DEBUG", context.temp_allocator)
-	level := log.Level.Info
+	flags.register_type_setter(
+		proc(
+			data: rawptr,
+			data_type: typeid,
+			unparsed_value: string,
+			args_tag: string,
+		) -> (
+			error: string,
+			handled: bool,
+			alloc_error: runtime.Allocator_Error,
+		) {
 
-	if debug {
-		level = log.Level.Debug
-	}
+			switch (data_type) {
+			case task.TaskStatus:
+				parsed, ok := task.parse_task_status(unparsed_value)
+				if !ok {
+					return fmt.tprintf("unrecognized TaskStatus '%s'", unparsed_value), true, nil
+				}
+				ptr := cast(^task.TaskStatus)data
+				ptr^ = parsed
+				return "", true, nil
+			}
 
-	context.logger = log.create_console_logger(level)
+			return
+		},
+	)
 
-	args := os.args
-
-	if len(args) < 2 {
-		help(args)
+	if len(os.args) < 2 {
+		help.help()
 		return
 	}
 
-	cmd := args[1]
-	op: CLI_Op_Handler
+	cmd := os.args[1]
+	args := os.args[2:]
 
 	switch cmd {
 	case "help":
-		op = help
-		break
+		os.exit(run_cmd(help, args))
 	case "add":
-		op = add
-		break
+		os.exit(run_cmd(add, args))
 	case "version":
-		op = version
-		break
-	case "list":
-		op = list_tasks
-		break
+		os.exit(run_cmd(version, args))
 	case "init":
-		op = init_project
-		break
+		os.exit(run_cmd(init, args))
 	case:
-		fmt.printf("Unrecognized command: %s\n", cmd)
-		help(args)
+		fmt.printfln("Unrecognized command: %s", cmd)
+		help.help()
 		os.exit(1)
 	}
-
-
-	os.exit(op(args[2:]))
 }

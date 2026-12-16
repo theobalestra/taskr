@@ -1,5 +1,7 @@
 package taskrio
 
+import "base:runtime"
+import "core:encoding/uuid"
 import "core:fmt"
 import "core:log"
 import "core:os"
@@ -11,7 +13,7 @@ import "../constants"
 @(private)
 EXPLAINER :: "\n# Anything above this line will be used for the task description.\n# Descriptions will be written in a markdown format"
 
-get_user_description_input :: proc(id: string, allocator := context.allocator) -> (string, bool) {
+get_user_description_input :: proc(allocator := context.allocator) -> (string, bool) {
 	tmp_dir, tmp_err := os.temp_directory(context.temp_allocator)
 	if tmp_err != nil {
 		log.fatalf("could not get tmp dir: %v", tmp_err)
@@ -37,7 +39,14 @@ get_user_description_input :: proc(id: string, allocator := context.allocator) -
 		}
 	}
 
-	tmp_name := fmt.tprintfln("tmp_%s", id)
+
+	id, u_err := uuid.to_string(uuid.generate_v7())
+	if u_err != nil {
+		log.fatalf("could not get uuid to get input: %v", u_err)
+		return "", false
+	}
+
+	tmp_name := fmt.tprintf("tmp_%s", id)
 
 	file_path: string
 	file_path, alloc_err = filepath.join([]string{taskr_tmp_dir, tmp_name}, context.temp_allocator)
@@ -73,25 +82,45 @@ get_user_description_input :: proc(id: string, allocator := context.allocator) -
 		return "", false
 	}
 
-	f, f_err := os.open(file_path)
-	if f_err != nil {
-		log.errorf("failed to open tmp file: %v", f_err)
+	if !s.exited || s.exit_code != 0 {
 		return "", false
 	}
 
-	contents, r_err := os.read_entire_file_from_file(f, context.allocator)
-	if f_err != nil {
-		log.errorf("failed to open tmp file: %v", f_err)
+	contents, r_err := os.read_entire_file(file_path, context.allocator)
+	if r_err != nil {
+		log.errorf("failed to open tmp file: %v", r_err)
 		return "", false
 	}
 	defer delete(contents)
 
 	str_contents := string(contents)
+	raw := str_contents
 
-	idx_of_explainer := strings.index(str_contents, EXPLAINER)
-	if idx_of_explainer == -1 {
-		return "", true
+	if idx := strings.index(str_contents, EXPLAINER); idx != -1 {
+		raw = str_contents[:idx]
 	}
 
-	return strings.clone(str_contents[:idx_of_explainer], allocator), true
+	return strings.clone(strings.trim_space(raw), allocator), true
+}
+
+sanitize_alphanumeric :: proc(
+	s: string,
+	allocator := context.allocator,
+) -> (
+	cleansed: string,
+	error: runtime.Allocator_Error,
+) {
+	sb: strings.Builder
+	strings.builder_init(&sb, allocator) or_return
+
+	for r in strings.trim_space(s) {
+		switch r {
+		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9':
+			strings.write_rune(&sb, r)
+		case:
+			break
+		}
+	}
+
+	return strings.to_string(sb), nil
 }

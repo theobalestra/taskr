@@ -1,0 +1,10 @@
+{
+	"status": 0,
+	"priority": 90,
+	"name": "LSP engine for editor integration",
+	"author": "theobalestra",
+	"tags": [
+		"feature",
+		"v1.5"
+	]
+}
