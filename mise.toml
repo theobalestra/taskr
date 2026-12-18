@@ -1,3 +1,10 @@
 [tools]
 "odin" = "dev-2026-12"
 ols = "dev-2026-12"
+
+[tasks.build]
+run = "odin build ."
+
+[tasks.install]
+depends = ["build"]
+run = "cp ./taskr ~/.local/bin/taskr"

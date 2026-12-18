@@ -5,7 +5,9 @@ import "constants"
 import "core:flags"
 import "core:fmt"
 import "core:os"
+import "core:reflect"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 
 import "global"
@@ -39,12 +41,12 @@ print_help :: proc() {
 	fmt.println(constants.TAG_LINE)
 	fmt.printfln(constants.USAGE_FMT, "command")
 	fmt.println("Commands:")
-	fmt.println("\tadd\tAdds a local task")
-	fmt.println("\tcomplete\tCompletes the task")
-	fmt.println("\tedit\tEdits a local task")
-	fmt.println("\tinit\tInits the current directory for taskr")
+	fmt.println("\tadd        Adds a local task")
+	fmt.println("\tcomplete   Completes the task")
+	fmt.println("\tedit       Edits a local task")
+	fmt.println("\tinit       Inits the current directory for taskr")
 	fmt.println("\nFor further details on a command, invoke command help:")
-	fmt.println("\te.g. `taskr add -help`")
+	fmt.println("\te.g. `taskr add --help`")
 }
 
 help := Cmd(Help_Flags) {
@@ -331,6 +333,39 @@ run_cmd :: proc(cmd: Cmd($T), args: []string) -> int {
 }
 
 main :: proc() {
+	flags.register_type_setter(
+		proc(
+			data: rawptr,
+			data_type: typeid,
+			unparsed_value: string,
+			args_tag: string,
+		) -> (
+			error: string,
+			handled: bool,
+			alloc_error: runtime.Allocator_Error,
+		) {
+			switch data_type {
+			case Maybe(int):
+				handled = true
+				if val, ok := strconv.parse_int(unparsed_value); !ok {
+					error = fmt.tprintf("invalid int %s", unparsed_value)
+				} else {
+					(cast(^Maybe(int))data)^ = val
+				}
+				break
+			case Maybe(task.TaskStatus):
+				handled = true
+				if val, ok := reflect.enum_from_name(task.TaskStatus, unparsed_value); !ok {
+					error = fmt.tprintf("invalid TaskStatus %s", unparsed_value)
+				} else {
+					(cast(^Maybe(task.TaskStatus))data)^ = val
+				}
+				break
+			}
+
+			return
+		},
+	)
 	if len(os.args) < 2 {
 		help.help()
 		return
