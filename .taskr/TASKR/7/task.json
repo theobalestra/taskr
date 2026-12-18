@@ -1,0 +1,10 @@
+{
+	"status": "Filed",
+	"priority": 50,
+	"name": "Add versioning to tasks",
+	"author": "theobalestra",
+	"tags": [
+		"feature",
+		"v1.5"
+	]
+}

@@ -5,6 +5,7 @@ import "constants"
 import "core:flags"
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 
 import "global"
@@ -34,25 +35,24 @@ print_flag_helper :: proc(flag: string, explainer: string) {
 
 Help_Flags :: struct {}
 
+print_help :: proc() {
+	fmt.println(constants.TAG_LINE)
+	fmt.printfln(constants.USAGE_FMT, "command")
+	fmt.println("Commands:")
+	fmt.println("\tadd\tAdds a local task")
+	fmt.println("\tcomplete\tCompletes the task")
+	fmt.println("\tedit\tEdits a local task")
+	fmt.println("\tinit\tInits the current directory for taskr")
+	fmt.println("\nFor further details on a command, invoke command help:")
+	fmt.println("\te.g. `taskr add -help`")
+}
+
 help := Cmd(Help_Flags) {
 	help = proc() {
-		fmt.println(constants.TAG_LINE)
-		fmt.printfln(constants.USAGE_FMT, "command")
-		fmt.println("Commands:")
-		fmt.println("\tadd\tAdds a local task")
-		fmt.println("\tinit\tInits the current directory for taskr")
-		fmt.println("\nFor further details on a command, invoke command help:")
-		fmt.println("\te.g. `taskr add -help`")
+		print_help()
 	},
 	handler = proc(f: Help_Flags) -> Cmd_Error {
-		fmt.println(constants.TAG_LINE)
-		fmt.printfln(constants.USAGE_FMT, "command")
-		fmt.println("Commands:")
-		fmt.println("\tadd\tAdds a local task")
-		fmt.println("\tinit\tInits the current directory for taskr")
-		fmt.println("\nFor further details on a command, invoke command help:")
-		fmt.println("\te.g. `taskr add -help`")
-
+		print_help()
 		return nil
 	},
 }
@@ -70,19 +70,12 @@ version := Cmd(Version_Flags) {
 }
 
 Init_Flags :: struct {
-	overflow: [dynamic]string,
+	overflow: [dynamic]string `usage:"The name to use for the project"`,
 }
 
 init := Cmd(Init_Flags) {
 	help = proc() {
-		fmt.println(constants.TAG_LINE)
-		fmt.printfln(constants.USAGE_FMT, "init")
-		fmt.println("\n\tinit\tInits the current directory for taskr")
-		fmt.println("\t\tExamples:")
-		fmt.println("\t\t\ttaskr init                       Initializes the current directory")
-		fmt.println(
-			"\t\t\ttaskr init Test Project          Initializes the current directory with the project name",
-		)
+		flags.write_usage(os.to_stream(os.stdout), Init_Flags, "taskr init", .Unix)
 	},
 	handler = proc(flags: Init_Flags) -> Cmd_Error {
 		wd := os.getwd(context.allocator) or_return
@@ -107,41 +100,16 @@ init := Cmd(Init_Flags) {
 }
 
 Add_Flags :: struct {
-	tags:     [dynamic]string `args:"name=tag,short=t"`,
-	overflow: [dynamic]string,
-	scope:    string `args:"name=scope"`,
-	priority: int `args:"name=priority,short=p"`,
-	status:   task.TaskStatus `args:"name=status,short=s"`,
+	tags:     [dynamic]string `args:"name=tag,short=t" usage:"Tags to put on the task"`,
+	overflow: [dynamic]string `usage:"The name of the task"`,
+	scope:    string `args:"name=scope,short=sc" usage:"Defines the scope for the task"`,
+	priority: int `args:"name=priority,short=p" usage:"Sets the priority on a task"`,
+	status:   task.TaskStatus `args:"name=status,short=s" usage:"Possible values are: 'Filed', 'InProgress', 'Done', 'WontDo'"`,
 }
 
 add := Cmd(Add_Flags) {
 	help = proc() {
-		fmt.println(constants.TAG_LINE)
-		fmt.printfln(constants.USAGE_FMT, "add")
-		fmt.println("\n\tadd\tAdds a local task")
-		fmt.println("\t\tExamples:")
-		fmt.println(
-			"\t\t\ttaskr add task with long name                       Creates a task with the name",
-		)
-		fmt.println(
-			"\t\t\ttaskr add -p 100 -status in_progress Add hellope    Creates a task with the specified priority, status, and name",
-		)
-		fmt.println(
-			"\t\t\ttaskr add Add hellope -t starter -t \"Needs QA\"    Creates a task with the specified name and tags",
-		)
-		fmt.println("\n\tFlags\n")
-		print_flag_helper(
-			"-p,--priority",
-			"Defines the priority for the task. Can be any positive or negative integer",
-		)
-		print_flag_helper(
-			"-s,--status",
-			"Defines the status for the task. Acceptable values are \"filed\",\"in_progress\",\"done\",\"wontdo\"",
-		)
-		print_flag_helper(
-			"-t,--tags",
-			"Defines the tags for the task. Multiple tags can be defined by chaining together -t arguments multiple times",
-		)
+		flags.write_usage(os.to_stream(os.stdout), Add_Flags, "taskr add", .Unix)
 	},
 	handler = proc(f: Add_Flags) -> Cmd_Error {
 		wd := os.getwd(context.allocator) or_return
@@ -194,9 +162,136 @@ add := Cmd(Add_Flags) {
 			description = inp,
 		}
 
+		slice.sort(t.tags[:])
+		resize(&t.tags, len(slice.unique(t.tags[:])))
+
 		project.add_project_task(&p, &t) or_return
 
 		fmt.printfln("Task %s created", task.get_print_id(t))
+		return nil
+	},
+}
+
+Opt_Int :: struct {
+	value:  int,
+	is_set: bool,
+}
+
+Opt_TaskStatus :: struct {
+	value:  task.TaskStatus,
+	is_set: bool,
+}
+
+Edit_Flags :: struct {
+	tags:        [dynamic]string `args:"name=tag,short=t" usage:"Tags to set. Will override all tags. Cannot be used with --remove-tag and --add-tag"`,
+	add_tags:    [dynamic]string `args:"name=add-tag,short=a" usage:"Tags to add. Will preserve all other tags. Cannot be used with --tag"`,
+	remove_tags: [dynamic]string `args:"name=remove-tag,short=r" usage:"Tags to remove. Will preserve all other tags. Cannot be used with --tag"`,
+	overflow:    [dynamic]string `usage:"The task id. Format: {scope}-{id}"`,
+	name:        string `args:"name=name,short=n" usage:"The name to set for the task"`,
+	priority:    Maybe(int) `args:"name=priority,short=p" usage:"The priority to set for the tag"`,
+	status:      Maybe(
+		task.TaskStatus,
+	) `args:"name=status,short=s" usage:"Possible values are: 'Filed', 'InProgress', 'Done', 'WontDo'"`,
+}
+
+edit := Cmd(Edit_Flags) {
+	help = proc() {
+		flags.write_usage(os.to_stream(os.stdout), Edit_Flags, "taskr edit", .Unix)
+	},
+	handler = proc(f: Edit_Flags) -> Cmd_Error {
+		wd := os.getwd(context.allocator) or_return
+
+		if (len(f.overflow) != 1) {
+			return Maybe(string)("task id required")
+		}
+
+		if (len(f.tags) > 0 && (len(f.add_tags) > 0 || len(f.remove_tags) > 0)) {
+			return Maybe(string)("cannot specify --tag with --add-tag/--remove-tag")
+		}
+
+		cfg: global.GlobalConfig
+		global.resolve_global_config(&cfg) or_return
+		defer global.destroy_global(&cfg)
+
+		p: project.Project
+		project.load_project(&p, wd, false) or_return
+
+
+		if cfg.username == "" {
+			success := global.prompt_and_write_username(&cfg) or_return
+
+			if !success {
+				return Maybe(string)("username not inputed")
+			}
+		}
+
+		updates: [dynamic]project.TaskUpdate
+
+		if len(f.tags) > 0 {
+			append(&updates, project.TaskUpdateTags{tags = f.tags})
+		}
+
+		if len(f.add_tags) > 0 || len(f.remove_tags) > 0 {
+			append(&updates, project.TaskUpdatePatchTags{add = f.add_tags, remove = f.remove_tags})
+		}
+
+		if len(f.name) > 0 {
+			append(&updates, project.TaskUpdateName{name = f.name})
+		}
+
+		if f.priority != nil {
+			append(&updates, project.TaskUpdatePriority{priority = f.priority.(int)})
+
+		}
+
+		if f.status != nil {
+			append(&updates, project.TaskUpdateStatus{status = f.status.(task.TaskStatus)})
+		}
+
+		t := project.update_task(&p, f.overflow[0], ..updates[:]) or_return
+
+		fmt.printfln("Task %s updated", task.get_print_id(t))
+		return nil
+	},
+}
+
+Complete_Flags :: struct {
+	overflow: [dynamic]string `usage:"The task id to complete. Format: {scope}-{id}"`,
+}
+
+complete := Cmd(Complete_Flags) {
+	help = proc() {
+		flags.write_usage(os.to_stream(os.stdout), Complete_Flags, "taskr complete", .Unix)
+	},
+	handler = proc(f: Complete_Flags) -> Cmd_Error {
+		wd := os.getwd(context.allocator) or_return
+
+		if (len(f.overflow) != 1) {
+			return Maybe(string)("task id required")
+		}
+
+		cfg: global.GlobalConfig
+		global.resolve_global_config(&cfg) or_return
+		defer global.destroy_global(&cfg)
+
+		p: project.Project
+		project.load_project(&p, wd, false) or_return
+
+		if cfg.username == "" {
+			success := global.prompt_and_write_username(&cfg) or_return
+
+			if !success {
+				return Maybe(string)("username not inputed")
+			}
+		}
+
+		t := project.update_task(
+			&p,
+			f.overflow[0],
+			project.TaskUpdateStatus{status = task.TaskStatus.Done},
+		) or_return
+
+		fmt.printfln("Task %s marked as completed", task.get_print_id(t))
 		return nil
 	},
 }
@@ -218,6 +313,11 @@ run_cmd :: proc(cmd: Cmd($T), args: []string) -> int {
 					)
 					return 1
 				}
+
+				if e == task.Load_Error(task.Task_Load_Error.TaskNotFound) {
+					fmt.eprintfln("command failed: the task could not be found")
+					return 1
+				}
 			}
 
 			fmt.eprintfln("command failed: %v", cmd_err)
@@ -231,33 +331,6 @@ run_cmd :: proc(cmd: Cmd($T), args: []string) -> int {
 }
 
 main :: proc() {
-	flags.register_type_setter(
-		proc(
-			data: rawptr,
-			data_type: typeid,
-			unparsed_value: string,
-			args_tag: string,
-		) -> (
-			error: string,
-			handled: bool,
-			alloc_error: runtime.Allocator_Error,
-		) {
-
-			switch (data_type) {
-			case task.TaskStatus:
-				parsed, ok := task.parse_task_status(unparsed_value)
-				if !ok {
-					return fmt.tprintf("unrecognized TaskStatus '%s'", unparsed_value), true, nil
-				}
-				ptr := cast(^task.TaskStatus)data
-				ptr^ = parsed
-				return "", true, nil
-			}
-
-			return
-		},
-	)
-
 	if len(os.args) < 2 {
 		help.help()
 		return
@@ -271,6 +344,10 @@ main :: proc() {
 		os.exit(run_cmd(help, args))
 	case "add":
 		os.exit(run_cmd(add, args))
+	case "complete":
+		os.exit(run_cmd(complete, args))
+	case "edit":
+		os.exit(run_cmd(edit, args))
 	case "version":
 		os.exit(run_cmd(version, args))
 	case "init":

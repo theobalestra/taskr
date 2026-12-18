@@ -6,41 +6,16 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 
+@(private)
+TASK_FILE :: "task.json"
+@(private)
+DESCRIPTION_FILE :: "description.md"
+
 TaskStatus :: enum u32 {
 	Filed,
 	InProgress,
 	Done,
 	WontDo,
-}
-
-parse_task_status :: proc(status: string) -> (TaskStatus, bool) {
-	switch status {
-	case "filed", "":
-		return .Filed, true
-	case "in_progress":
-		return .InProgress, true
-	case "done", "completed":
-		return .Done, true
-	case "wontdo":
-		return .WontDo, true
-	}
-
-	return .Filed, false
-}
-
-string_task_status :: proc(status: TaskStatus) -> string {
-	switch status {
-	case .Filed:
-		return "filed"
-	case .InProgress:
-		return "in_progress"
-	case .Done:
-		return "done"
-	case .WontDo:
-		return "wontdo"
-	}
-
-	unreachable()
 }
 
 Task :: struct {
@@ -49,7 +24,7 @@ Task :: struct {
 	id:          u64 `json:"-"`,
 	name:        string `json:"name"`,
 	author:      string `json:"author"`,
-	scope:       string `json:"scope"`,
+	scope:       string `json:"-"`,
 	tags:        [dynamic]string `json:"tags"`,
 	description: string `json:"-"`,
 }
@@ -72,7 +47,7 @@ persist :: proc(task: Task, task_folder: string) -> Persist_Error {
 	}
 
 	task_file_path := filepath.join(
-		[]string{task_folder, "task.json"},
+		[]string{task_folder, TASK_FILE},
 		context.temp_allocator,
 	) or_return
 
@@ -87,7 +62,7 @@ persist :: proc(task: Task, task_folder: string) -> Persist_Error {
 
 	if task.description != "" {
 		desc_file_path := filepath.join(
-			[]string{task_folder, "description.md"},
+			[]string{task_folder, DESCRIPTION_FILE},
 			context.temp_allocator,
 		) or_return
 
@@ -97,6 +72,53 @@ persist :: proc(task: Task, task_folder: string) -> Persist_Error {
 		_ = os.write_string(desc_f, task.description) or_return
 	}
 
+	return nil
+}
+
+Task_Load_Error :: enum u32 {
+	None,
+	TaskNotFound,
+}
+
+Load_Error :: union #shared_nil {
+	Task_Load_Error,
+	os.Error,
+	json.Unmarshal_Error,
+	runtime.Allocator_Error,
+}
+
+load :: proc(
+	t: ^Task,
+	task_folder: string,
+	scope: string,
+	id: u64,
+	allocator := context.allocator,
+) -> Load_Error {
+	task_file_path := filepath.join(
+		[]string{task_folder, TASK_FILE},
+		context.temp_allocator,
+	) or_return
+	desc_file_path := filepath.join(
+		[]string{task_folder, DESCRIPTION_FILE},
+		context.temp_allocator,
+	) or_return
+
+	if (!os.exists(task_file_path)) {
+		return Task_Load_Error.TaskNotFound
+	}
+
+	b: []byte
+
+	b = os.read_entire_file(task_file_path, context.temp_allocator) or_return
+	json.unmarshal(b, t) or_return
+
+	t.scope = scope
+	t.id = id
+
+	if (os.exists(desc_file_path)) {
+		b = os.read_entire_file(desc_file_path, allocator) or_return
+		t.description = string(b)
+	}
 	return nil
 }
 

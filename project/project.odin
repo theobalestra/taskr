@@ -8,6 +8,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 
@@ -25,6 +26,7 @@ Error :: union #shared_nil {
 	json.Marshal_Error,
 	runtime.Allocator_Error,
 	task.Persist_Error,
+	task.Load_Error,
 }
 
 ProjectConfig :: struct {
@@ -247,7 +249,23 @@ get_project_scope_next_id :: proc(root_scope_folder: string) -> (id: u64, err: E
 	return id, nil
 }
 
-add_project_task :: proc(p: ^Project, t: ^task.Task, allocator := context.allocator) -> Error {
+@(private)
+write_task :: proc(p: ^Project, t: task.Task, scope_folder: string) -> Error {
+	task_folder := filepath.join(
+		[]string{scope_folder, fmt.tprint(t.id)},
+		context.temp_allocator,
+	) or_return
+
+	if !os.exists(task_folder) {
+		os.make_directory_all(task_folder) or_return
+	}
+
+	task.persist(t, task_folder) or_return
+	return nil
+}
+
+
+add_project_task :: proc(p: ^Project, t: ^task.Task) -> Error {
 	if t.scope == "" {
 		t.scope = get_project_default_scope(p) or_return
 	} else {
@@ -259,16 +277,107 @@ add_project_task :: proc(p: ^Project, t: ^task.Task, allocator := context.alloca
 
 	t.id = id
 
+	write_task(p, t^, scope_folder) or_return
+
+	return nil
+}
+
+find_task :: proc(
+	p: ^Project,
+	id: string,
+	allocator := context.allocator,
+) -> (
+	t: task.Task,
+	err: Error,
+) {
+	idp := id
+
+	parts: [dynamic]string
+
+	for part in strings.split_iterator(&idp, "-") {
+		append(&parts, part)
+	}
+
+	if (len(parts) != 2) {
+		return task.Task{}, task.Load_Error(.TaskNotFound)
+	}
+
+	scope := strings.to_upper(parts[0], allocator) or_return
+
+	scope_folder := get_project_scope_path(p, scope, context.temp_allocator) or_return
 	task_folder := filepath.join(
-		[]string{scope_folder, fmt.tprint(t.id)},
+		[]string{scope_folder, parts[1]},
 		context.temp_allocator,
 	) or_return
 
-	if !os.exists(task_folder) {
-		os.make_directory_all(task_folder) or_return
+	num_id, ok := strconv.parse_u64(parts[1], 10)
+	if !ok {
+		return task.Task{}, task.Load_Error(.TaskNotFound)
 	}
 
-	task.persist(t^, task_folder) or_return
+	task.load(&t, task_folder, scope, num_id) or_return
 
-	return nil
+	return t, nil
+}
+
+TaskUpdateName :: struct {
+	name: string,
+}
+
+TaskUpdateStatus :: struct {
+	status: task.TaskStatus,
+}
+
+TaskUpdatePriority :: struct {
+	priority: int,
+}
+
+TaskUpdateTags :: struct {
+	tags: [dynamic]string,
+}
+
+TaskUpdatePatchTags :: struct {
+	remove: [dynamic]string,
+	add:    [dynamic]string,
+}
+
+TaskUpdate :: union {
+	TaskUpdateName,
+	TaskUpdateStatus,
+	TaskUpdatePriority,
+	TaskUpdateTags,
+	TaskUpdatePatchTags,
+}
+
+update_task :: proc(p: ^Project, id: string, updates: ..TaskUpdate) -> (t: task.Task, err: Error) {
+	t = find_task(p, id) or_return
+	scope_folder := get_project_scope_path(p, t.scope, context.temp_allocator) or_return
+
+	for update in updates {
+		switch u in update {
+		case TaskUpdateName:
+			t.name = u.name
+		case TaskUpdateStatus:
+			t.status = u.status
+		case TaskUpdatePriority:
+			t.priority = u.priority
+		case TaskUpdateTags:
+			t.tags = u.tags
+			slice.sort(t.tags[:])
+			resize(&t.tags, len(slice.unique(t.tags[:])))
+		case TaskUpdatePatchTags:
+			append(&t.tags, ..u.add[:])
+			slice.sort(t.tags[:])
+			resize(&t.tags, len(slice.unique(t.tags[:])))
+
+			for i := len(t.tags) - 1; i >= 0; i -= 1 {
+				if _, found := slice.linear_search(u.remove[:], t.tags[i]); found {
+					ordered_remove(&t.tags, i)
+				}
+			}
+		}
+	}
+
+	write_task(p, t, scope_folder) or_return
+	return t, nil
 }

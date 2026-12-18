@@ -1,5 +1,5 @@
 {
-	"status": 0,
+	"status": "Done",
 	"priority": 100,
 	"name": "Allow updating tasks",
 	"author": "theobalestra",
