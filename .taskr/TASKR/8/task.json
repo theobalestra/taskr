@@ -1,0 +1,10 @@
+{
+	"status": "Done",
+	"priority": 100,
+	"name": "Get single task",
+	"author": "theobalestra",
+	"tags": [
+		"feature",
+		"v.1"
+	]
+}

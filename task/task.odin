@@ -3,8 +3,10 @@ package task
 import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
+import "core:io"
 import "core:os"
 import "core:path/filepath"
+import "core:terminal/ansi"
 
 @(private)
 TASK_FILE :: "task.json"
@@ -124,4 +126,43 @@ load :: proc(
 
 get_print_id :: proc(task: Task) -> string {
 	return fmt.tprintf("%s-%i", task.scope, task.id)
+}
+
+pretty_print :: proc(task: Task, w: io.Writer) {
+	fmt.wprintf(
+		w,
+		"%s%s%s\n\nName: %s\nStatus: ",
+		ansi.CSI + ansi.BOLD + ";" + ansi.UNDERLINE + ansi.SGR,
+		get_print_id(task),
+		ansi.CSI + ansi.RESET + ansi.SGR,
+		task.name,
+	)
+
+	status_color: string
+	switch task.status {
+	case .Filed:
+		status_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_BLACK + ansi.SGR
+	case .InProgress:
+		status_color = ansi.CSI + ansi.BG_BLUE + ";" + ansi.FG_BLACK + ansi.SGR
+	case .Done:
+		status_color = ansi.CSI + ansi.BG_GREEN + ";" + ansi.FG_BLACK + ansi.SGR
+	case .WontDo:
+		status_color = ansi.CSI + ansi.BG_RED + ";" + ansi.FG_BLACK + ansi.SGR
+	}
+
+	fmt.wprintf(w, "%s %v %s\n", status_color, task.status, ansi.CSI + ansi.RESET + ansi.SGR)
+	fmt.wprintf(w, "Priority: %d\nAuthor: %s\n", task.priority, task.author)
+
+	if len(task.tags) > 0 {
+		fmt.wprintf(w, "Tags:\n")
+		for t in task.tags {
+			fmt.wprintf(w, "  - %s\n", t)
+		}
+	}
+
+	if len(task.description) > 0 {
+		fmt.wprintf(w, "----------------\n\n%s\n", task.description)
+	} else {
+		fmt.wprintf(w, "")
+	}
 }

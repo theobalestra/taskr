@@ -44,6 +44,7 @@ print_help :: proc() {
 	fmt.println("\tadd        Adds a local task")
 	fmt.println("\tcomplete   Completes the task")
 	fmt.println("\tedit       Edits a local task")
+	fmt.println("\tget        Gets a local task")
 	fmt.println("\tinit       Inits the current directory for taskr")
 	fmt.println("\nFor further details on a command, invoke command help:")
 	fmt.println("\te.g. `taskr add --help`")
@@ -114,8 +115,6 @@ add := Cmd(Add_Flags) {
 		flags.write_usage(os.to_stream(os.stdout), Add_Flags, "taskr add", .Unix)
 	},
 	handler = proc(f: Add_Flags) -> Cmd_Error {
-		wd := os.getwd(context.allocator) or_return
-
 		if (len(f.overflow) == 0) {
 			return Maybe(string)("task name is required")
 		}
@@ -132,6 +131,8 @@ add := Cmd(Add_Flags) {
 		cfg: global.GlobalConfig
 		global.resolve_global_config(&cfg) or_return
 		defer global.destroy_global(&cfg)
+
+		wd := os.getwd(context.allocator) or_return
 
 		p: project.Project
 		project.load_project(&p, wd) or_return
@@ -188,7 +189,7 @@ Edit_Flags :: struct {
 	tags:        [dynamic]string `args:"name=tag,short=t" usage:"Tags to set. Will override all tags. Cannot be used with --remove-tag and --add-tag"`,
 	add_tags:    [dynamic]string `args:"name=add-tag,short=a" usage:"Tags to add. Will preserve all other tags. Cannot be used with --tag"`,
 	remove_tags: [dynamic]string `args:"name=remove-tag,short=r" usage:"Tags to remove. Will preserve all other tags. Cannot be used with --tag"`,
-	overflow:    [dynamic]string `usage:"The task id. Format: {scope}-{id}"`,
+	id:          string `args:"pos=0,required" usage:"The task id. Format: {scope}-{id}"`,
 	name:        string `args:"name=name,short=n" usage:"The name to set for the task"`,
 	priority:    Maybe(int) `args:"name=priority,short=p" usage:"The priority to set for the tag"`,
 	status:      Maybe(
@@ -201,12 +202,6 @@ edit := Cmd(Edit_Flags) {
 		flags.write_usage(os.to_stream(os.stdout), Edit_Flags, "taskr edit", .Unix)
 	},
 	handler = proc(f: Edit_Flags) -> Cmd_Error {
-		wd := os.getwd(context.allocator) or_return
-
-		if (len(f.overflow) != 1) {
-			return Maybe(string)("task id required")
-		}
-
 		if (len(f.tags) > 0 && (len(f.add_tags) > 0 || len(f.remove_tags) > 0)) {
 			return Maybe(string)("cannot specify --tag with --add-tag/--remove-tag")
 		}
@@ -214,6 +209,8 @@ edit := Cmd(Edit_Flags) {
 		cfg: global.GlobalConfig
 		global.resolve_global_config(&cfg) or_return
 		defer global.destroy_global(&cfg)
+
+		wd := os.getwd(context.allocator) or_return
 
 		p: project.Project
 		project.load_project(&p, wd, false) or_return
@@ -250,7 +247,7 @@ edit := Cmd(Edit_Flags) {
 			append(&updates, project.TaskUpdateStatus{status = f.status.(task.TaskStatus)})
 		}
 
-		t := project.update_task(&p, f.overflow[0], ..updates[:]) or_return
+		t := project.update_task(&p, f.id, ..updates[:]) or_return
 
 		fmt.printfln("Task %s updated", task.get_print_id(t))
 		return nil
@@ -258,7 +255,7 @@ edit := Cmd(Edit_Flags) {
 }
 
 Complete_Flags :: struct {
-	overflow: [dynamic]string `usage:"The task id to complete. Format: {scope}-{id}"`,
+	id: string `args:"pos=0,required" usage:"The task id. Format: {scope}-{id}"`,
 }
 
 complete := Cmd(Complete_Flags) {
@@ -266,15 +263,11 @@ complete := Cmd(Complete_Flags) {
 		flags.write_usage(os.to_stream(os.stdout), Complete_Flags, "taskr complete", .Unix)
 	},
 	handler = proc(f: Complete_Flags) -> Cmd_Error {
-		wd := os.getwd(context.allocator) or_return
-
-		if (len(f.overflow) != 1) {
-			return Maybe(string)("task id required")
-		}
-
 		cfg: global.GlobalConfig
 		global.resolve_global_config(&cfg) or_return
 		defer global.destroy_global(&cfg)
+
+		wd := os.getwd(context.allocator) or_return
 
 		p: project.Project
 		project.load_project(&p, wd, false) or_return
@@ -289,11 +282,33 @@ complete := Cmd(Complete_Flags) {
 
 		t := project.update_task(
 			&p,
-			f.overflow[0],
+			f.id,
 			project.TaskUpdateStatus{status = task.TaskStatus.Done},
 		) or_return
 
 		fmt.printfln("Task %s marked as completed", task.get_print_id(t))
+		return nil
+	},
+}
+
+Get_Flags :: struct {
+	id: string `args:"pos=0,required" usage:"The task id. Format: {scope}-{id}"`,
+}
+
+get := Cmd(Get_Flags) {
+	help = proc() {
+		flags.write_usage(os.to_stream(os.stdout), Get_Flags, "taskr get", .Unix)
+	},
+	handler = proc(f: Get_Flags) -> Cmd_Error {
+		wd := os.getwd(context.allocator) or_return
+
+		p: project.Project
+		project.load_project(&p, wd, false) or_return
+
+		t := project.find_task(&p, f.id) or_return
+
+		task.pretty_print(t, os.to_writer(os.stdout))
+
 		return nil
 	},
 }
@@ -383,6 +398,8 @@ main :: proc() {
 		os.exit(run_cmd(complete, args))
 	case "edit":
 		os.exit(run_cmd(edit, args))
+	case "get":
+		os.exit(run_cmd(get, args))
 	case "version":
 		os.exit(run_cmd(version, args))
 	case "init":

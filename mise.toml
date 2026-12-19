@@ -2,9 +2,14 @@
 "odin" = "dev-2026-12"
 ols = "dev-2026-12"
 
+[tasks.make-build]
+hide = true
+run = "mkdir -p build"
+
 [tasks.build]
-run = "odin build ."
+depends = ["make-build"]
+run = "odin build . --out:build/taskr"
 
 [tasks.install]
 depends = ["build"]
-run = "cp ./taskr ~/.local/bin/taskr"
+run = "cp ./build/taskr ~/.local/bin/taskr"
