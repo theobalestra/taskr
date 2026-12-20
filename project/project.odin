@@ -49,6 +49,17 @@ destroy_project :: proc(p: ^Project) {
 }
 
 @(private)
+get_project_dir_path :: proc(
+	p: ^Project,
+	allocator := context.allocator,
+) -> (
+	path: string,
+	err: Error,
+) {
+	return filepath.join([]string{p.dir, constants.TASKR_DIR}, allocator)
+}
+
+@(private)
 get_project_config_path :: proc(
 	p: ^Project,
 	allocator := context.allocator,
@@ -387,4 +398,42 @@ update_task :: proc(p: ^Project, id: string, updates: ..TaskUpdate) -> (t: task.
 
 	write_task(p, t, scope_folder) or_return
 	return t, nil
+}
+
+list_tasks :: proc(p: ^Project) -> (tasks: [dynamic]task.Task, err: Error) {
+	taskr_dir := get_project_dir_path(p, context.temp_allocator) or_return
+	scope_dirs := os.read_all_directory_by_path(taskr_dir, context.temp_allocator) or_return
+
+	for scope_dir in scope_dirs {
+		if scope_dir.type != .Directory {
+			continue
+		}
+
+		scope := scope_dir.name
+
+		task_dirs := os.read_all_directory_by_path(
+			scope_dir.fullpath,
+			context.temp_allocator,
+		) or_return
+
+		for task_dir in task_dirs {
+			if task_dir.type != .Directory {
+				continue
+			}
+
+			num_id, ok := strconv.parse_u64(task_dir.name, 10)
+			if !ok {
+				continue
+			}
+			t: task.Task
+			if err := task.load(&t, task_dir.fullpath, scope, num_id, skip_description = true);
+			   err != nil {
+				continue
+			} else {
+				append(&tasks, t)
+			}
+		}
+	}
+
+	return
 }

@@ -9,6 +9,7 @@ import "core:reflect"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:text/table"
 
 import "global"
 import taskrio "io"
@@ -321,6 +322,51 @@ get := Cmd(Get_Flags) {
 	},
 }
 
+List_Flags :: struct {}
+
+list := Cmd(List_Flags) {
+	help = proc() {
+		flags.write_usage(os.to_stream(os.stdout), List_Flags, "taskr list", .Unix)
+	},
+	handler = proc(f: List_Flags) -> Cmd_Error {
+		wd := os.getwd(context.allocator) or_return
+
+		p: project.Project
+		project.load_project(&p, wd, false) or_return
+
+		tasks := project.list_tasks(&p) or_return
+
+		t: table.Table
+		table.init(&t)
+		table.padding(&t, 1, 1)
+
+		table.header(&t, "ID", "Name", "Type", "Status", "Priority", "Author")
+
+		for tsk in tasks {
+			task.row_print(tsk, &t)
+		}
+
+		table.write_plain_table(os.to_writer(os.stdout), &t, proc(str: string) -> (width: int) {
+			in_escape := false
+			for r in str {
+				if in_escape {
+					if r == 'm' {
+						in_escape = false
+					}
+					continue
+				}
+				if r == '\x1b' {
+					in_escape = true
+					continue
+				}
+				width += 1
+			}
+			return
+		})
+		return nil
+	},
+}
+
 run_cmd :: proc(cmd: Cmd($T), args: []string) -> int {
 	opts: T
 	#partial switch err in flags.parse(&opts, args, .Unix) {
@@ -416,6 +462,8 @@ main :: proc() {
 		os.exit(run_cmd(edit, args))
 	case "get":
 		os.exit(run_cmd(get, args))
+	case "list":
+		os.exit(run_cmd(list, args))
 	case "version":
 		os.exit(run_cmd(version, args))
 	case "init":

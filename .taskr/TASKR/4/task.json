@@ -1,5 +1,6 @@
 {
-	"status": 0,
+	"status": "Done",
+	"type": "Task",
 	"priority": 100,
 	"name": "listing tasks",
 	"author": "theobalestra",

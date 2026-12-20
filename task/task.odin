@@ -7,6 +7,7 @@ import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:terminal/ansi"
+import "core:text/table"
 
 @(private)
 TASK_FILE :: "task.json"
@@ -101,6 +102,7 @@ load :: proc(
 	task_folder: string,
 	scope: string,
 	id: u64,
+	skip_description := false,
 	allocator := context.allocator,
 ) -> Load_Error {
 	task_file_path := filepath.join(
@@ -124,7 +126,7 @@ load :: proc(
 	t.scope = scope
 	t.id = id
 
-	if (os.exists(desc_file_path)) {
+	if (!skip_description && os.exists(desc_file_path)) {
 		b = os.read_entire_file(desc_file_path, allocator) or_return
 		t.description = string(b)
 	}
@@ -184,4 +186,38 @@ pretty_print :: proc(task: Task, w: io.Writer) {
 	} else {
 		fmt.wprintf(w, "")
 	}
+}
+
+row_print :: proc(task: Task, t: ^table.Table) {
+	type_color: string
+	switch task.type {
+	case .Task:
+		type_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_BLUE + ansi.SGR
+	case .Bug:
+		type_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_BRIGHT_RED + ansi.SGR
+	case .Spike:
+		type_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_GREEN + ansi.SGR
+	}
+
+	status_color: string
+	switch task.status {
+	case .Filed:
+		status_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_BLACK + ansi.SGR
+	case .InProgress:
+		status_color = ansi.CSI + ansi.BG_BLUE + ";" + ansi.FG_BLACK + ansi.SGR
+	case .Done:
+		status_color = ansi.CSI + ansi.BG_GREEN + ";" + ansi.FG_BLACK + ansi.SGR
+	case .WontDo:
+		status_color = ansi.CSI + ansi.BG_RED + ";" + ansi.FG_BLACK + ansi.SGR
+	}
+
+	table.row(
+		t,
+		get_print_id(task),
+		task.name,
+		fmt.tprintf("%s %-5v %s", type_color, task.type, ansi.CSI + ansi.RESET + ansi.SGR),
+		fmt.tprintf("%s %-10v %s", status_color, task.status, ansi.CSI + ansi.RESET + ansi.SGR),
+		task.priority,
+		task.author,
+	)
 }
