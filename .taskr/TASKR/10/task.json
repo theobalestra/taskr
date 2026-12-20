@@ -1,0 +1,8 @@
+{
+	"status": "Done",
+	"type": "Bug",
+	"priority": 100,
+	"name": "Add support for type in flag parser",
+	"author": "theobalestra",
+	"tags": []
+}

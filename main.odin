@@ -384,6 +384,14 @@ main :: proc() {
 					(cast(^Maybe(task.TaskStatus))data)^ = val
 				}
 				break
+			case Maybe(task.TaskType):
+				handled = true
+				if val, ok := reflect.enum_from_name(task.TaskType, unparsed_value); !ok {
+					error = fmt.tprintf("invalid TaskType %s", unparsed_value)
+				} else {
+					(cast(^Maybe(task.TaskType))data)^ = val
+				}
+				break
 			}
 
 			return

@@ -1,0 +1,1 @@
+flags.register_type_setter in main.odin does not have a support case for task.TaskType
