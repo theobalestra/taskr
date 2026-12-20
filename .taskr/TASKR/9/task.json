@@ -1,0 +1,11 @@
+{
+	"status": "Done",
+	"type": "Task",
+	"priority": 80,
+	"name": "Support type in task",
+	"author": "theobalestra",
+	"tags": [
+		"feature",
+		"v1"
+	]
+}

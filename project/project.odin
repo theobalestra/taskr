@@ -328,6 +328,10 @@ TaskUpdateStatus :: struct {
 	status: task.TaskStatus,
 }
 
+TaskUpdateType :: struct {
+	type: task.TaskType,
+}
+
 TaskUpdatePriority :: struct {
 	priority: int,
 }
@@ -344,6 +348,7 @@ TaskUpdatePatchTags :: struct {
 TaskUpdate :: union {
 	TaskUpdateName,
 	TaskUpdateStatus,
+	TaskUpdateType,
 	TaskUpdatePriority,
 	TaskUpdateTags,
 	TaskUpdatePatchTags,
@@ -359,6 +364,8 @@ update_task :: proc(p: ^Project, id: string, updates: ..TaskUpdate) -> (t: task.
 			t.name = u.name
 		case TaskUpdateStatus:
 			t.status = u.status
+		case TaskUpdateType:
+			t.type = u.type
 		case TaskUpdatePriority:
 			t.priority = u.priority
 		case TaskUpdateTags:

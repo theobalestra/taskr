@@ -107,7 +107,8 @@ Add_Flags :: struct {
 	overflow: [dynamic]string `usage:"The name of the task"`,
 	scope:    string `args:"name=scope,short=sc" usage:"Defines the scope for the task"`,
 	priority: int `args:"name=priority,short=p" usage:"Sets the priority on a task"`,
-	status:   task.TaskStatus `args:"name=status,short=s" usage:"Possible values are: 'Filed', 'InProgress', 'Done', 'WontDo'"`,
+	status:   task.TaskStatus `args:"name=status,short=s" usage:"Possible values are: 'Filed', 'InProgress', 'Done', 'WontDo'. Default: 'Filed'"`,
+	type:     task.TaskType `args:"name=type,short=y" usage:"Possible values are: 'Task', 'Bug', 'Spike'. Default: 'Task'"`,
 }
 
 add := Cmd(Add_Flags) {
@@ -157,6 +158,7 @@ add := Cmd(Add_Flags) {
 
 		t := task.Task {
 			status      = f.status,
+			type        = f.type,
 			priority    = f.priority,
 			name        = name,
 			scope       = scope,
@@ -195,6 +197,9 @@ Edit_Flags :: struct {
 	status:      Maybe(
 		task.TaskStatus,
 	) `args:"name=status,short=s" usage:"Possible values are: 'Filed', 'InProgress', 'Done', 'WontDo'"`,
+	type:        Maybe(
+		task.TaskType,
+	) `args:"name=type,short=y" usage:"Possible values are: 'Task', 'Bug', 'Spike'"`,
 }
 
 edit := Cmd(Edit_Flags) {
@@ -247,6 +252,9 @@ edit := Cmd(Edit_Flags) {
 			append(&updates, project.TaskUpdateStatus{status = f.status.(task.TaskStatus)})
 		}
 
+		if f.type != nil {
+			append(&updates, project.TaskUpdateType{type = f.type.(task.TaskType)})
+		}
 		t := project.update_task(&p, f.id, ..updates[:]) or_return
 
 		fmt.printfln("Task %s updated", task.get_print_id(t))

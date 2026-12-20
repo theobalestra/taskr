@@ -20,8 +20,15 @@ TaskStatus :: enum u32 {
 	WontDo,
 }
 
+TaskType :: enum u32 {
+	Task,
+	Bug,
+	Spike,
+}
+
 Task :: struct {
 	status:      TaskStatus `json:"status"`,
+	type:        TaskType `json:"type"`,
 	priority:    int `json:"priority"`,
 	id:          u64 `json:"-"`,
 	name:        string `json:"name"`,
@@ -131,12 +138,24 @@ get_print_id :: proc(task: Task) -> string {
 pretty_print :: proc(task: Task, w: io.Writer) {
 	fmt.wprintf(
 		w,
-		"%s%s%s\n\nName: %s\nStatus: ",
+		"%s%s%s\n\nName: %s\nType: ",
 		ansi.CSI + ansi.BOLD + ";" + ansi.UNDERLINE + ansi.SGR,
 		get_print_id(task),
 		ansi.CSI + ansi.RESET + ansi.SGR,
 		task.name,
 	)
+
+	type_color: string
+	switch task.type {
+	case .Task:
+		type_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_BLUE + ansi.SGR
+	case .Bug:
+		type_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_BRIGHT_RED + ansi.SGR
+	case .Spike:
+		type_color = ansi.CSI + ansi.BG_WHITE + ";" + ansi.FG_GREEN + ansi.SGR
+	}
+
+	fmt.wprintf(w, "%s %v %s\nStatus: ", type_color, task.type, ansi.CSI + ansi.RESET + ansi.SGR)
 
 	status_color: string
 	switch task.status {
@@ -161,7 +180,7 @@ pretty_print :: proc(task: Task, w: io.Writer) {
 	}
 
 	if len(task.description) > 0 {
-		fmt.wprintf(w, "----------------\n\n%s\n", task.description)
+		fmt.wprintf(w, "\n----------------------------------\n\n%s\n", task.description)
 	} else {
 		fmt.wprintf(w, "")
 	}
