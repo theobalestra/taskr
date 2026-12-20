@@ -9,6 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
+import "core:sort"
 import "core:strconv"
 import "core:strings"
 
@@ -435,5 +436,13 @@ list_tasks :: proc(p: ^Project) -> (tasks: [dynamic]task.Task, err: Error) {
 		}
 	}
 
+	sort.quick_sort_proc(tasks[:], proc(a, b: task.Task) -> int {
+		scope_sort := sort.compare_strings(a.scope, b.scope)
+		if scope_sort == 0 {
+			return sort.compare_u64s(a.id, b.id)
+		}
+
+		return scope_sort
+	})
 	return
 }
