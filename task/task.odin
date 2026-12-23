@@ -28,15 +28,15 @@ TaskType :: enum u32 {
 }
 
 Task :: struct {
-	status:      TaskStatus `json:"status"`,
-	type:        TaskType `json:"type"`,
-	priority:    int `json:"priority"`,
-	id:          u64 `json:"-"`,
-	name:        string `json:"name"`,
-	author:      string `json:"author"`,
-	scope:       string `json:"-"`,
-	tags:        [dynamic]string `json:"tags"`,
-	description: string `json:"-"`,
+	status:      TaskStatus,
+	type:        TaskType,
+	priority:    int,
+	id:          u64,
+	name:        string,
+	author:      string,
+	scope:       string,
+	tags:        [dynamic]string,
+	description: string,
 }
 
 Task_Error :: enum {
@@ -49,6 +49,16 @@ Persist_Error :: union #shared_nil {
 	os.Error,
 	json.Marshal_Error,
 	runtime.Allocator_Error,
+}
+
+@(private)
+Disk_Task :: struct {
+	status:   TaskStatus,
+	type:     TaskType,
+	priority: int,
+	name:     string,
+	author:   string,
+	tags:     [dynamic]string,
 }
 
 persist :: proc(task: Task, task_folder: string) -> Persist_Error {
@@ -66,7 +76,14 @@ persist :: proc(task: Task, task_folder: string) -> Persist_Error {
 
 	json.marshal_to_writer(
 		os.to_writer(task_f),
-		task,
+		Disk_Task {
+			status = task.status,
+			type = task.type,
+			priority = task.priority,
+			name = task.name,
+			author = task.author,
+			tags = task.tags,
+		},
 		json.Marshal_Options{pretty = true, use_enum_names = true},
 	) or_return
 

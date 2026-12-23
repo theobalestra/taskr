@@ -2,6 +2,7 @@ package main
 
 import "base:runtime"
 import "constants"
+import "core:encoding/json"
 import "core:flags"
 import "core:fmt"
 import "core:os"
@@ -22,6 +23,7 @@ Cmd_Error :: union #shared_nil {
 	global.Error,
 	os.Error,
 	runtime.Allocator_Error,
+	json.Marshal_Error,
 	Maybe(string),
 }
 
@@ -300,8 +302,13 @@ complete := Cmd(Complete_Flags) {
 	},
 }
 
+Output_Type :: enum {
+	default,
+	json,
+}
 Get_Flags :: struct {
-	id: string `args:"pos=0,required" usage:"The task id. Format: {scope}-{id}"`,
+	id:     string `args:"pos=0,required" usage:"The task id. Format: {scope}-{id}"`,
+	output: Output_Type `args:"name=output" usage:"The output format for the task. Supported are 'default' or 'json'"`,
 }
 
 get := Cmd(Get_Flags) {
@@ -316,7 +323,17 @@ get := Cmd(Get_Flags) {
 
 		t := project.find_task(&p, f.id) or_return
 
-		task.pretty_print(t, os.to_writer(os.stdout))
+		switch (f.output) {
+		case .default:
+			task.pretty_print(t, os.to_writer(os.stdout))
+		case .json:
+			json.marshal_to_writer(
+				os.to_writer(os.stdout),
+				t,
+				json.Marshal_Options{pretty = true, use_enum_names = true},
+			) or_return
+			fmt.println("")
+		}
 
 		return nil
 	},
